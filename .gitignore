@@ -1,0 +1,29 @@
+﻿# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.venv*/
+.pytest_cache/
+
+# Secrets
+.env
+
+# Generated data (rebuild with the pipeline scripts)
+data/vectorstore/
+data/documents/
+data/medquad_clean.csv
+data/medrag.db
+data/medrag.db-wal
+data/medrag.db-shm
+data/backups/
+*.db
+*.sql
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.claude/
