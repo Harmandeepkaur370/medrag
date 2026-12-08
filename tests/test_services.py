@@ -383,6 +383,101 @@ def test_rag_service_refusal_answer_returns_no_evidence(db_path):
     assert len(stored["sources"]) == 0
 
 
+def _fake_generate_sorry_refusal(question, context):
+
+    # The exact refusal wording seen live on 8 December 2026:
+    # "I'm sorry, but the provided medical context does not
+    # contain any information about 'latest songs.'"
+    return (
+        "I'm sorry, but the provided medical context does not "
+        "contain any information about 'latest songs.'",
+        "openai/gpt-oss-120b"
+    )
+
+
+def _fake_generate_exact_refusal(question, context):
+
+    # The exact sentence the system prompt now instructs.
+    return (
+        "I could not find relevant information in the medical "
+        "knowledge base to answer this question.",
+        "openai/gpt-oss-120b"
+    )
+
+
+def _fake_generate_answer_mentioning_unknown(question, context):
+
+    # A real answer that mentions unknown things only AFTER the
+    # opening: the evidence must still be shown.
+    filler = "The standard treatment is rest and fluids. " * 12
+    return (
+        filler + "Researchers don't know the exact cause yet.",
+        "openai/gpt-oss-120b"
+    )
+
+
+def test_rag_service_sorry_refusal_returns_no_evidence(db_path):
+
+    session = session_service.create_session(db_path=db_path)
+
+    response = rag_service.ask_question(
+        "latest songs",
+        session["id"],
+        retrieve_fn=_fake_retrieve,
+        build_context_fn=_fake_build_context,
+        generate_fn=_fake_generate_sorry_refusal,
+        db_path=db_path
+    )
+
+    # The model refused in its own words, so the retrieved chunks
+    # are not evidence: no scores or links are returned, even
+    # though retrieval found a document.
+    assert response.status == "no_evidence"
+    assert response.sources == []
+
+    stored = answer_service.get_question_answer_record(
+        response.question_id, db_path=db_path
+    )
+
+    assert stored["answer"]["response_status"] == "no_evidence"
+    assert len(stored["sources"]) == 0
+
+
+def test_rag_service_exact_refusal_sentence_returns_no_evidence(db_path):
+
+    session = session_service.create_session(db_path=db_path)
+
+    response = rag_service.ask_question(
+        "What is the newest cancer treatment approved in 2026?",
+        session["id"],
+        retrieve_fn=_fake_retrieve,
+        build_context_fn=_fake_build_context,
+        generate_fn=_fake_generate_exact_refusal,
+        db_path=db_path
+    )
+
+    assert response.status == "no_evidence"
+    assert response.sources == []
+
+
+def test_rag_service_answer_mentioning_unknown_late_keeps_sources(db_path):
+
+    session = session_service.create_session(db_path=db_path)
+
+    response = rag_service.ask_question(
+        "What are the symptoms of flu?", session["id"],
+        retrieve_fn=_fake_retrieve,
+        build_context_fn=_fake_build_context,
+        generate_fn=_fake_generate_answer_mentioning_unknown,
+        db_path=db_path
+    )
+
+    # "don't know" appears only after 300 characters, inside a
+    # genuine answer, so it is not a refusal: sources stay.
+    assert response.status == "success"
+    assert len(response.sources) == 1
+
+
 def test_rag_service_rejects_empty_question(db_path):
 
     session = session_service.create_session(db_path=db_path)

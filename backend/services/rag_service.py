@@ -38,19 +38,21 @@ def _log_error(error_type, message, component, request_id, db_path):
 
 
 # Phrases the model uses when the retrieved context does not hold the
-# answer. The system prompt in rag.py tells it to say so clearly when
-# the evidence is not enough, so a generated answer containing one of
-# these phrases is a refusal, not an answer. In that case the retrieved
-# chunks are not evidence for anything, and they must not be shown or
-# stored as evidence.
+# answer. The system prompt in rag.py tells it to reply with one exact
+# sentence when the evidence is not enough, so a generated answer
+# containing one of these phrases is a refusal, not an answer. In that
+# case the retrieved chunks are not evidence for anything, and they
+# must not be shown or stored as evidence.
 _REFUSAL_PHRASES = (
     "not enough information",
     "does not contain enough",
     "do not contain enough",
     "doesn't contain enough",
     "does not contain information",
+    "does not contain any information",
     "could not find",
     "couldn't find",
+    "i could not find relevant information",
     "no relevant information",
     "insufficient information",
     "not contain sufficient",
@@ -62,9 +64,27 @@ _REFUSAL_PHRASES = (
 )
 
 
+# Short refusal openings. These words also appear inside genuine
+# answers ("researchers don't know the exact cause yet"), so they
+# are only checked at the start of the answer, where a refusal
+# begins, never in the middle of a real answer.
+_REFUSAL_OPENINGS = (
+    "i'm sorry",
+    "i am sorry",
+    "sorry,",
+    "i don't know",
+    "i do not know",
+    "don't know",
+    "do not know",
+)
+
+
 def _is_insufficient_evidence(answer_text):
     text = (answer_text or "").lower()
-    return any(phrase in text for phrase in _REFUSAL_PHRASES)
+    if any(phrase in text for phrase in _REFUSAL_PHRASES):
+        return True
+    opening = text[:300]
+    return any(phrase in opening for phrase in _REFUSAL_OPENINGS)
 
 
 def ask_question(
