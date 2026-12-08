@@ -705,25 +705,22 @@ if page == "Medical Assistant":
             # ================================================
             # RETRIEVED SOURCES
             # ================================================
+            # Shown only when the answer actually rests on
+            # retrieved evidence. For a "no evidence" answer
+            # there are no sources, so this whole block stays
+            # hidden: no scores, no links, no heading.
 
-            st.header(
-                "Evidence & Retrieved Sources"
-            )
+            if sources:
 
-            st.caption(
-                "These documents were retrieved from the "
-                "FAISS medical knowledge base and used as "
-                "evidence for the generated response."
-            )
-
-
-            if not sources:
-
-                st.info(
-                    "No relevant sources were retrieved."
+                st.header(
+                    "Evidence & Retrieved Sources"
                 )
 
-            else:
+                st.caption(
+                    "These documents were retrieved from the "
+                    "FAISS medical knowledge base and used as "
+                    "evidence for the generated response."
+                )
 
                 for source in sources:
 

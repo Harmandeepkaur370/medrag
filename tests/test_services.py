@@ -278,6 +278,15 @@ def _fake_retrieve_empty(question, top_k=5):
     return []
 
 
+def _fake_generate_refusal(question, context):
+
+    return (
+        "The retrieved context does not contain enough information "
+        "to answer this question.",
+        "openai/gpt-oss-120b"
+    )
+
+
 def test_rag_service_success_path(db_path):
 
     session = session_service.create_session(db_path=db_path)
@@ -345,6 +354,33 @@ def test_rag_service_handles_no_evidence(db_path):
 
     assert response.status == "no_evidence"
     assert response.sources == []
+
+
+def test_rag_service_refusal_answer_returns_no_evidence(db_path):
+
+    session = session_service.create_session(db_path=db_path)
+
+    response = rag_service.ask_question(
+        "What is the newest cancer treatment approved in 2026?",
+        session["id"],
+        retrieve_fn=_fake_retrieve,
+        build_context_fn=_fake_build_context,
+        generate_fn=_fake_generate_refusal,
+        db_path=db_path
+    )
+
+    # The model refused, so the retrieved chunks are not evidence:
+    # no scores or links are returned, even though retrieval found
+    # a document.
+    assert response.status == "no_evidence"
+    assert response.sources == []
+
+    stored = answer_service.get_question_answer_record(
+        response.question_id, db_path=db_path
+    )
+
+    assert stored["answer"]["response_status"] == "no_evidence"
+    assert len(stored["sources"]) == 0
 
 
 def test_rag_service_rejects_empty_question(db_path):

@@ -37,6 +37,36 @@ def _log_error(error_type, message, component, request_id, db_path):
         logger.exception("Failed to write to error_logs")
 
 
+# Phrases the model uses when the retrieved context does not hold the
+# answer. The system prompt in rag.py tells it to say so clearly when
+# the evidence is not enough, so a generated answer containing one of
+# these phrases is a refusal, not an answer. In that case the retrieved
+# chunks are not evidence for anything, and they must not be shown or
+# stored as evidence.
+_REFUSAL_PHRASES = (
+    "not enough information",
+    "does not contain enough",
+    "do not contain enough",
+    "doesn't contain enough",
+    "does not contain information",
+    "could not find",
+    "couldn't find",
+    "no relevant information",
+    "insufficient information",
+    "not contain sufficient",
+    "no information in the retrieved",
+    "cannot answer",
+    "can't answer",
+    "unable to answer",
+    "not able to answer",
+)
+
+
+def _is_insufficient_evidence(answer_text):
+    text = (answer_text or "").lower()
+    return any(phrase in text for phrase in _REFUSAL_PHRASES)
+
+
 def ask_question(
     question_text,
     session_id,
@@ -138,24 +168,9 @@ def ask_question(
         for rank, r in enumerate(results, start=1)
     ]
 
-    with get_connection(db_path) as conn:
-
-        if source_items:
-
-            repo.insert_sources(
-                conn, question_id,
-                [
-                    {
-                        "document_id": s.document_id,
-                        "retrieval_rank": s.retrieval_rank,
-                        "similarity_score": s.similarity_score,
-                        "source_name": s.source_name,
-                        "source_url": s.source_url
-                    }
-                    for s in source_items
-                ],
-                _now()
-            )
+    # Sources are stored only after generation, and only when the
+    # answer actually rests on them (see below). A refusal is stored
+    # with no sources at all.
 
     if not results:
 
@@ -211,6 +226,25 @@ def ask_question(
 
         with get_connection(db_path) as conn:
 
+            # Sources retrieved before the failure are still preserved
+            # for debugging.
+            if source_items:
+
+                repo.insert_sources(
+                    conn, question_id,
+                    [
+                        {
+                            "document_id": s.document_id,
+                            "retrieval_rank": s.retrieval_rank,
+                            "similarity_score": s.similarity_score,
+                            "source_name": s.source_name,
+                            "source_url": s.source_url
+                        }
+                        for s in source_items
+                    ],
+                    _now()
+                )
+
             repo.update_question_status(conn, question_id, "failed")
 
             repo.insert_answer(
@@ -234,6 +268,42 @@ def ask_question(
 
     total_time = time.perf_counter() - total_start
 
+    if _is_insufficient_evidence(answer_text):
+
+        # The model itself says the retrieved context does not hold
+        # the answer, so the retrieved chunks are not evidence for
+        # anything: store the refusal, record no sources, and return
+        # "no_evidence" so the UI shows no scores or links.
+        with get_connection(db_path) as conn:
+
+            repo.update_question_status(conn, question_id, "answered")
+
+            repo.insert_answer(
+                conn, question_id, answer_text, "no_evidence",
+                model_used, "v1", generation_time, _now()
+            )
+
+            repo.insert_performance_metrics(
+                conn, question_id, None, retrieval_time, generation_time,
+                total_time, 0, _now()
+            )
+
+        return RAGResponse(
+            question_id=question_id,
+            session_id=session_id,
+            question=cleaned_question,
+            answer=answer_text,
+            sources=[],
+            performance=PerformanceInfo(
+                retrieval_time=retrieval_time,
+                generation_time=generation_time,
+                total_time=total_time,
+                retrieved_document_count=0
+            ),
+            status="no_evidence",
+            created_at=_now()
+        )
+
     # --------------------------------------------------------
     # STORE ANSWER + PERFORMANCE, RETURN
     # --------------------------------------------------------
@@ -241,6 +311,23 @@ def ask_question(
     with get_connection(db_path) as conn:
 
         repo.update_question_status(conn, question_id, "answered")
+
+        if source_items:
+
+            repo.insert_sources(
+                conn, question_id,
+                [
+                    {
+                        "document_id": s.document_id,
+                        "retrieval_rank": s.retrieval_rank,
+                        "similarity_score": s.similarity_score,
+                        "source_name": s.source_name,
+                        "source_url": s.source_url
+                    }
+                    for s in source_items
+                ],
+                _now()
+            )
 
         repo.insert_answer(
             conn, question_id, answer_text, "success",
