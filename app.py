@@ -842,12 +842,13 @@ elif page == "History":
 
     else:
 
-        history_questions = question_service.get_history(
-            st.session_state.backend_session["id"]
-        )
+        # Show every question ever asked, newest first, from all
+        # sessions - not just the current session. list_recent reads
+        # the whole questions table (archived records stay hidden).
+        history_questions = question_service.list_recent(limit=100)
 
         st.caption(
-            f"{len(history_questions)} question(s) in this session."
+            f"{len(history_questions)} question(s) across all sessions."
         )
 
     st.divider()
